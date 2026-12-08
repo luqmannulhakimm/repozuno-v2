@@ -46,9 +46,15 @@ try {
   await page.getByRole('combobox', { name: 'Parallel operations' }).selectOption('10')
   await page.waitForFunction(async () => (await window.repozuno.snapshot()).settings.concurrency === 10)
   await page.getByRole('heading', { name: 'App updates' }).waitFor()
-  await page.getByRole('button', { name: 'Sign in with GitHub' }).waitFor()
+  const account = await page.evaluate(async () => (await window.repozuno.snapshot()).account)
+  if (account.state === 'select-account') {
+    await page.getByRole('combobox', { name: 'Saved GitHub account' }).selectOption(account.accounts[0])
+    await page.waitForFunction(async () => (await window.repozuno.snapshot()).account.state === 'signed-in')
+  } else if (account.state !== 'signed-in') {
+    await page.getByRole('button', { name: 'Sign in with GitHub' }).waitFor()
+  }
   if (executablePath) {
-    assert(await page.getByRole('button', { name: 'Sign in with GitHub' }).isEnabled(), 'Bundled credential helper is available')
+    assert.notEqual(account.state, 'unavailable', 'Bundled credential helper is available')
     assert.equal(await page.getByRole('button', { name: 'Check for updates' }).count(), 0, 'Preview uses a manual update link')
   }
   console.log('Desktop startup, Git detection, workspace scan, Refresh, and settings passed.')

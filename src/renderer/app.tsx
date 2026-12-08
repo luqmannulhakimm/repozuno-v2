@@ -316,7 +316,17 @@ function App() {
                 <div className="actions">{data.account.deviceCode && <button onClick={() => perform(() => api.openLink('device'))}>Open GitHub <ArrowUpRight size={15} /></button>}
                   <button onClick={() => perform(api.cancelSignIn)}>Cancel sign-in</button></div>
               </> : <>
-                <p>{data.account.message || 'Connect GitHub to fetch and pull private repositories over HTTPS.'}</p>
+                <p>{data.account.message || (data.account.accounts?.length
+                  ? 'Choose a saved GitHub account or sign in again.'
+                  : 'Connect GitHub to fetch and pull private repositories over HTTPS.')}</p>
+                {data.account.accounts?.length ? <label className="setting-row">
+                  <span><strong>Saved GitHub account</strong></span>
+                  <select disabled={busy || !ready} value="" onChange={(event) =>
+                    perform(() => api.selectGitHubAccount(event.target.value))}>
+                    <option value="" disabled>Choose an account</option>
+                    {data.account.accounts.map((login) => <option key={login} value={login}>@{login}</option>)}
+                  </select>
+                </label> : null}
                 <div className="actions">
                   <button className="primary" disabled={!ready || data.account.state === 'unavailable'} onClick={() => perform(() => api.signIn('browser'))}>
                     <CircleUserRound size={16} /> Sign in with GitHub</button>

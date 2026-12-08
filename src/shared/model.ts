@@ -54,6 +54,7 @@ export interface Settings {
   theme: Theme
   gitPath: string
   workspaceId: number
+  githubLogin?: string | null
 }
 
 export type GitStatus =
@@ -62,8 +63,9 @@ export type GitStatus =
   | { state: 'ready'; path: string; version: string }
 
 export interface Account {
-  state: 'signed-out' | 'connecting' | 'signed-in' | 'unavailable'
+  state: 'signed-out' | 'connecting' | 'signed-in' | 'select-account' | 'unavailable'
   login?: string
+  accounts?: string[]
   deviceCode?: string
   message?: string
 }
@@ -105,6 +107,7 @@ export interface DesktopApi {
   retry(): Promise<void>
   cancel(): Promise<void>
   signIn(mode: 'browser' | 'device'): Promise<void>
+  selectGitHubAccount(login: string): Promise<void>
   cancelSignIn(): Promise<void>
   signOut(): Promise<void>
   checkUpdate(): Promise<void>

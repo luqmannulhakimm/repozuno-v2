@@ -4,13 +4,30 @@ import { delimiter, dirname, join } from 'node:path'
 import type { Account } from '../shared/model.ts'
 import { command, credentialScope, messageOf, redact } from './git.ts'
 
+export function parseGitHubAccounts(output: string): string[] {
+  const accounts = new Map<string, string>()
+  for (const line of redact(output).split(/\r?\n/)) {
+    const login = line.trim()
+    if (/^[A-Za-z\d_](?:[A-Za-z\d_-]{0,99})$/.test(login)) accounts.set(login.toLowerCase(), login)
+  }
+  return [...accounts.values()]
+}
+
 export class GitHubAuth {
   account: Account = { state: 'signed-out' }
   private helper = ''
   private gitDirectory = ''
   private pending?: AbortController
 
-  constructor(private readonly cwd: string, private readonly resources: string, private readonly changed: () => void) {}
+  constructor(
+    private readonly cwd: string,
+    private readonly resources: string,
+    private readonly changed: () => void,
+    private readonly preference: {
+      read: () => string | null | undefined
+      write: (login: string | null) => void
+    },
+  ) {}
 
   get credentials() {
     return this.account.state === 'signed-in' && this.account.login
@@ -57,26 +74,52 @@ export class GitHubAuth {
       return
     }
     try {
-      const [login] = await this.list()
-      this.set(login ? { state: 'signed-in', login } : { state: 'signed-out' })
+      const accounts = await this.list()
+      const preferred = this.preference.read()
+      if (preferred === null) {
+        this.set({ state: 'signed-out', accounts })
+        return
+      }
+      const login = accounts.find((item) => item.toLowerCase() === preferred?.toLowerCase())
+      this.useAccounts(accounts, login ?? (preferred === undefined && accounts.length === 1 ? accounts[0] : undefined))
     } catch (error) {
       this.set({ state: 'unavailable', message: messageOf(error) })
     }
   }
 
   private async list() {
+    // GCM 3 sends these names to its terminal output on stderr. Older helpers use stdout.
     const output = await command(this.helper, ['github', 'list', '--no-ui'], this.cwd,
-      { env: this.env(false), timeout: 10_000 })
-    return output.split(/\r?\n/).map((line) => line.trim()).filter((line) =>
-      /^[A-Za-z\d_](?:[A-Za-z\d_-]{0,99})$/.test(line))
+      { env: this.env(false), timeout: 10_000, includeStderr: true })
+    return parseGitHubAccounts(output)
+  }
+
+  private useAccounts(accounts: string[], login?: string) {
+    if (login) {
+      this.preference.write(login)
+      this.set({ state: 'signed-in', login, accounts })
+    } else {
+      this.set({ state: accounts.length ? 'select-account' : 'signed-out', accounts })
+    }
+  }
+
+  selectAccount(login: string) {
+    const { state, accounts } = this.account
+    if ((state !== 'select-account' && state !== 'signed-out') || !accounts?.includes(login)) {
+      throw new Error('Choose an available GitHub account.')
+    }
+    this.useAccounts(accounts, login)
   }
 
   async signIn(mode: 'browser' | 'device') {
     if (!this.helper || this.pending || this.account.state === 'signed-in') return
     const pending = new AbortController()
+    const previous = this.account
     this.pending = pending
     this.set({ state: 'connecting' })
     try {
+      const known = new Set((await this.list()).map((login) => login.toLowerCase()))
+      pending.signal.throwIfAborted()
       await new Promise<void>((resolve, reject) => {
         const child = spawn(this.helper, ['github', 'login', '--' + mode, '--no-ui'], {
           cwd: this.cwd, env: this.env(true), windowsHide: true, signal: pending.signal,
@@ -100,13 +143,13 @@ export class GitHubAuth {
           else reject(new Error(redact(output).trim().slice(-700) || 'Sign-in was interrupted.'))
         })
       })
-      const [login] = await this.list()
-      if (!login) throw new Error('GitHub sign-in could not be confirmed. Try again.')
-      this.set({ state: 'signed-in', login })
+      const accounts = await this.list()
+      pending.signal.throwIfAborted()
+      if (!accounts.length) throw new Error('GitHub sign-in could not be confirmed. Try again.')
+      const added = accounts.filter((login) => !known.has(login.toLowerCase()))
+      this.useAccounts(accounts, accounts.length === 1 ? accounts[0] : added.length === 1 ? added[0] : undefined)
     } catch (error) {
-      this.set(pending.signal.aborted ? { state: 'signed-out' } : {
-        state: 'signed-out', message: messageOf(error),
-      })
+      this.set(pending.signal.aborted ? previous : { ...previous, message: messageOf(error) })
     } finally {
       this.pending = undefined
     }
@@ -117,10 +160,11 @@ export class GitHubAuth {
   }
 
   async signOut() {
-    const login = this.account.login
+    const { login, accounts } = this.account
     if (!login) return
     await command(this.helper, ['github', 'logout', login, '--no-ui'], this.cwd,
       { env: this.env(false), timeout: 10_000 })
-    this.set({ state: 'signed-out' })
+    this.preference.write(null)
+    this.set({ state: 'signed-out', accounts: accounts?.filter((item) => item !== login) })
   }
 }

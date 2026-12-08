@@ -272,6 +272,10 @@ function register() {
       if (mode !== 'browser' && mode !== 'device') throw new Error('Unknown sign-in method.')
       if (!gitCheck) await auth.signIn(mode)
     },
+    async selectGitHubAccount(login: string) {
+      requireIdle()
+      auth.selectAccount(login)
+    },
     async cancelSignIn() { auth.cancel() },
     async signOut() {
       requireIdle()
@@ -349,7 +353,10 @@ else {
     store = new Store(join(data, 'workspace-v2.sqlite'))
     activity = store.activity(store.settings.workspaceId)
     // Register services before emitting snapshots.
-    auth = new GitHubAuth(data, app.isPackaged ? process.resourcesPath : join(app.getAppPath(), '.vendor'), publish)
+    auth = new GitHubAuth(data, app.isPackaged ? process.resourcesPath : join(app.getAppPath(), '.vendor'), publish, {
+      read: () => store.settings.githubLogin,
+      write: (githubLogin) => store.saveSettings({ githubLogin }),
+    })
     const metadata = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8'))
     updates = new Updates(app.isPackaged && metadata.repozunoSignedUpdates === true, publish)
     register()

@@ -16,6 +16,7 @@ const api: DesktopApi = {
   checkGit: invoke('checkGit'), chooseGit: invoke('chooseGit'),
   run: invoke('run'), retry: invoke('retry'), cancel: invoke('cancel'),
   signIn: invoke('signIn'), cancelSignIn: invoke('cancelSignIn'), signOut: invoke('signOut'),
+  selectGitHubAccount: invoke('selectGitHubAccount'),
   checkUpdate: invoke('checkUpdate'), downloadUpdate: invoke('downloadUpdate'), installUpdate: invoke('installUpdate'),
   openLink: invoke('openLink'), openRepo: invoke('openRepo'),
 }

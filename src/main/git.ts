@@ -33,7 +33,7 @@ export function command(
   file: string,
   args: string[],
   cwd: string,
-  options: { env?: NodeJS.ProcessEnv; timeout?: number; signal?: AbortSignal } = {},
+  options: { env?: NodeJS.ProcessEnv; timeout?: number; signal?: AbortSignal; includeStderr?: boolean } = {},
 ): Promise<string> {
   return new Promise((fulfill, reject) => {
     execFile(file, args, {
@@ -41,7 +41,7 @@ export function command(
       env: options.env, signal: options.signal, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8',
     }, (error, stdout, stderr) => {
       if (!error) {
-        fulfill(stdout)
+        fulfill(options.includeStderr ? [stdout, stderr].filter(Boolean).join('\n') : stdout)
         return
       }
       const output = redact([stderr, stdout].filter(Boolean).join('\n')).slice(-diagnosticLimit)
