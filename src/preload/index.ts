@@ -10,6 +10,11 @@ const api: DesktopApi = {
     ipcRenderer.on('snapshot', send)
     return () => ipcRenderer.removeListener('snapshot', send)
   },
+  onCloseBlocked(listener) {
+    const notify = () => listener()
+    ipcRenderer.on('close-blocked', notify)
+    return () => ipcRenderer.removeListener('close-blocked', notify)
+  },
   addWorkspace: invoke('addWorkspace'), selectWorkspace: invoke('selectWorkspace'),
   renameWorkspace: invoke('renameWorkspace'), removeWorkspace: invoke('removeWorkspace'),
   importLegacy: invoke('importLegacy'), setIncluded: invoke('setIncluded'), setSettings: invoke('setSettings'),

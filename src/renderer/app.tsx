@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity, ArrowDown, ArrowDownToLine, ArrowRight, ArrowUp, ArrowUpRight, Check,
   ChevronRight, CircleAlert, CircleHelp, FolderGit2, FolderOpen, FolderPlus,
@@ -50,23 +50,46 @@ function App() {
   const [filter, setFilter] = useState('all')
   const [detail, setDetail] = useState('')
   const [rename, setRename] = useState('')
-  const [notice, setNotice] = useState<{ text: string; error?: boolean }>()
+  const [notice, setNotice] = useState<{ text: string; tone?: 'problem' | 'warning' }>()
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const drawerRef = useRef<HTMLDialogElement>(null)
+  const drawerTriggerRef = useRef<HTMLButtonElement>(null)
+  const repo = data?.repositories.find((item) => item.path === detail)
 
   function perform(work: () => Promise<unknown>) {
     void work().catch((error: Error) => setNotice({
-      text: error.message.replace(/^Error invoking remote method '[^']+': Error: /, ''), error: true,
+      text: error.message.replace(/^Error invoking remote method '[^']+': Error: /, ''), tone: 'problem',
     }))
   }
 
   useEffect(() => {
     const unsubscribe = api.onChange(setData)
+    const unsubscribeClose = api.onCloseBlocked(() => {
+      setNotice({ text: 'Git operations are still running. Cancel pending work or wait for them to finish.', tone: 'warning' })
+      scrollRef.current?.scrollTo(0, 0)
+    })
     perform(() => api.snapshot().then(setData))
-    return unsubscribe
+    return () => { unsubscribe(); unsubscribeClose() }
   }, [])
 
-  useEffect(() => {
-    if (data) document.documentElement.dataset.theme = data.settings.theme
-  }, [data?.settings.theme])
+  useLayoutEffect(() => {
+    if (data) document.documentElement.dataset.theme = data.colorScheme
+  }, [data?.colorScheme])
+
+  useLayoutEffect(() => {
+    scrollRef.current?.scrollTo(0, 0)
+  }, [view, data?.settings.workspaceId])
+
+  useLayoutEffect(() => {
+    if (!repo) return
+    const drawer = drawerRef.current
+    const trigger = drawerTriggerRef.current
+    drawer?.showModal()
+    return () => {
+      drawer?.close()
+      trigger?.focus({ preventScroll: true })
+    }
+  }, [repo?.path])
 
   const visible = useMemo(() => {
     const term = query.trim().toLowerCase()
@@ -81,7 +104,6 @@ function App() {
   if (!data) return <div className="boot"><img src={brand} alt="" /><p>{notice?.text ?? 'Opening Repozuno…'}</p></div>
 
   const workspace = data.workspaces.find((item) => item.id === data.settings.workspaceId)
-  const repo = data.repositories.find((item) => item.path === detail)
   const batch = data.batch?.workspaceId === workspace?.id ? data.batch : null
   const busy = !!batch && batch.stage !== 'done'
   const done = batch?.stage === 'done'
@@ -126,6 +148,7 @@ function App() {
       <div className="workspace-list">
         {data.workspaces.map((item) => <button key={item.id}
           className={'nav-button ' + (view === 'workspace' && workspace?.id === item.id ? 'selected' : '')}
+          title={item.name}
           aria-current={view === 'workspace' && workspace?.id === item.id ? 'page' : undefined}
           disabled={busy} onClick={() => switchWorkspace(item.id)}>
           <FolderGit2 size={17} /><span>{item.name}</span><ChevronRight className="nav-arrow" size={14} />
@@ -134,15 +157,15 @@ function App() {
           onClick={() => setView('workspace')}><FolderOpen size={17} /><span>Overview</span></button>}
       </div>
       <div className="nav-tools">
-        <button className={'nav-button ' + (view === 'activity' ? 'selected' : '')} onClick={() => setView('activity')}>
+        <button className={'nav-button ' + (view === 'activity' ? 'selected' : '')} title="Activity" onClick={() => setView('activity')}>
           <Activity size={17} /><span>Activity</span>
         </button>
-        <button className={'nav-button ' + (view === 'settings' ? 'selected' : '')} onClick={() => setView('settings')}>
+        <button className={'nav-button ' + (view === 'settings' ? 'selected' : '')} title="Settings" onClick={() => setView('settings')}>
           <Settings2 size={17} /><span>Settings</span>
         </button>
       </div>
       <div className="sidebar-footer">
-        <button className="account-nav" onClick={() => setView('settings')}>
+        <button className="account-nav" title={data.account.login ? '@' + data.account.login : 'GitHub account'} onClick={() => setView('settings')}>
           <span className="account-icon"><CircleUserRound size={18} /></span>
           <span><strong>{data.account.login ? '@' + data.account.login : 'GitHub account'}</strong><small>{data.account.state === 'signed-in' ? 'Connected' : 'Account settings'}</small></span>
           <ChevronRight size={14} className="nav-arrow" />
@@ -150,7 +173,7 @@ function App() {
       </div>
     </aside>
 
-    <div className="main-content">
+    <div className="main-content" ref={scrollRef}>
       <header className="top-bar"><div className="breadcrumbs"><span>{view === 'workspace' ? 'Workspaces' : 'Repozuno'}</span>
         {workspace && view === 'workspace' || view !== 'workspace' ? <><ChevronRight size={14} /><strong>{section}</strong></> : null}</div>
         <div className="actions">
@@ -163,8 +186,8 @@ function App() {
         </button></div>
       </header>
       <div className="page">
-        {notice && <div className={'notice ' + (notice.error ? 'problem' : '')} role={notice.error ? 'alert' : 'status'}>
-          {notice.error ? <CircleAlert size={17} /> : <Check size={17} />}<span>{notice.text}</span>
+        {notice && <div className={'notice ' + (notice.tone ?? '')} role={notice.tone ? 'alert' : 'status'}>
+          {notice.tone ? <CircleAlert size={17} /> : <Check size={17} />}<span>{notice.text}</span>
           <button className="icon-button" aria-label="Dismiss message" onClick={() => setNotice(undefined)}><X size={16} /></button>
         </div>}
 
@@ -224,15 +247,15 @@ function App() {
                 <div className="table-controls">
                   <label className="search"><Search size={16} /><input aria-label="Search repositories" value={query}
                     placeholder="Search repositories" onChange={(event) => setQuery(event.target.value)} /></label>
-                  <label className="filter"><ListFilter size={16} />
-                    <select aria-label="Filter repositories" value={filter} onChange={(event) => setFilter(event.target.value)}>
+                  <label className="filter"><ListFilter size={16} aria-hidden="true" />
+                    <select className="select-control" aria-label="Filter repositories" value={filter} onChange={(event) => setFilter(event.target.value)}>
                       <option value="all">All statuses</option><option value="attention">Needs attention</option>
                       <option value="behind">Behind upstream</option><option value="included">Included in batches</option>
                     </select>
                   </label>
                 </div>
               </div>
-              {visible.length ? <div className="table-scroll"><table>
+              {visible.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="Repository table"><table>
                 <thead><tr><th scope="col">Use</th><th scope="col">Repository</th><th scope="col">Branch</th>
                   <th scope="col">Status</th><th scope="col">Sync</th><th scope="col">Last fetch</th></tr></thead>
                 <tbody>{visible.map((item) => {
@@ -240,18 +263,21 @@ function App() {
                   const result = results.get(item.path)
                   const running = batch?.running.includes(item.path)
                   return <tr key={item.path}>
-                    <td><input type="checkbox" aria-label={'Include ' + item.name} checked={item.included} disabled={busy}
-                      onChange={(event) => perform(() => api.setIncluded(item.path, event.target.checked))} /></td>
-                    <td><button className="repo-name" onClick={() => setDetail(item.path)} title={item.path}>
-                      <span className="repo-icon"><FolderGit2 size={16} /></span>{item.name}</button></td>
-                    <td><span className="branch" title={item.upstream || undefined}><GitBranch size={14} /> {item.branch || '—'}</span></td>
+                    <td><label className="repo-toggle"><input type="checkbox" aria-label={'Include ' + item.name} checked={item.included} disabled={busy}
+                      onChange={(event) => perform(() => api.setIncluded(item.path, event.target.checked))} /></label></td>
+                    <td><button className="repo-name" onClick={(event) => {
+                      drawerTriggerRef.current = event.currentTarget
+                      setDetail(item.path)
+                    }} title={item.path}>
+                      <span className="repo-icon"><FolderGit2 size={16} /></span><span>{item.name}</span></button></td>
+                    <td><span className="branch" title={[item.branch, item.upstream].filter(Boolean).join(' → ') || undefined}><GitBranch size={14} /><span>{item.branch || '—'}</span></span></td>
                     <td>{running ? <Badge color="blue"><LoaderCircle size={13} className="spin" /> Running</Badge> :
                       result && ['failed', 'skipped', 'cancelled'].includes(result.outcome) ?
                         <Badge color={result.outcome === 'failed' ? 'red' : 'amber'} title={result.message}>{outcomeLabel[result.outcome]}</Badge> :
                         <Badge color={color} title={item.error || undefined}>{label}</Badge>}</td>
                     <td><span className="sync-count" title={item.upstream || 'No upstream'}><ArrowUp size={13} /> {item.ahead}
                       <ArrowDown size={13} /> {item.behind}</span></td>
-                    <td className="muted">{formatDate(item.lastFetch)}</td>
+                    <td className="muted fetch-time">{formatDate(item.lastFetch)}</td>
                   </tr>
                 })}</tbody>
               </table></div> : <div className="empty compact"><FolderGit2 size={26} />
@@ -283,13 +309,13 @@ function App() {
             <section className="setting-card">
               <h2><Settings2 size={19} /> General</h2>
               <label className="setting-row"><span><strong>Parallel operations</strong><small>Maximum repositories processed at once.</small></span>
-                <select aria-label="Parallel operations" value={data.settings.concurrency}
+                <select className="select-control" aria-label="Parallel operations" value={data.settings.concurrency}
                   onChange={(event) => perform(() => api.setSettings({ concurrency: Number(event.target.value), theme: data.settings.theme }))}>
                   {Array.from({ length: 16 }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
                 </select>
               </label>
               <label className="setting-row"><span><strong>Appearance</strong><small>Choose an app theme.</small></span>
-                <select aria-label="Appearance" value={data.settings.theme}
+                <select className="select-control" aria-label="Appearance" value={data.settings.theme}
                   onChange={(event) => perform(() => api.setSettings({ theme: event.target.value as Theme, concurrency: data.settings.concurrency }))}>
                   <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
                 </select>
@@ -321,7 +347,7 @@ function App() {
                   : 'Connect GitHub to fetch and pull private repositories over HTTPS.')}</p>
                 {data.account.accounts?.length ? <label className="setting-row">
                   <span><strong>Saved GitHub account</strong></span>
-                  <select disabled={busy || !ready} value="" onChange={(event) =>
+                  <select className="select-control" disabled={busy || !ready} value="" onChange={(event) =>
                     perform(() => api.selectGitHubAccount(event.target.value))}>
                     <option value="" disabled>Choose an account</option>
                     {data.account.accounts.map((login) => <option key={login} value={login}>@{login}</option>)}
@@ -379,12 +405,13 @@ function App() {
       </div>
     </div>
 
-    {repo && <div className="drawer-overlay" onClick={() => setDetail('')}>
-      <aside className="drawer" role="dialog" aria-modal="true" aria-label={repo.name}
-        onClick={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === 'Escape') setDetail('') }}>
+    {repo && <dialog className="drawer" ref={drawerRef} aria-labelledby="repo-details-title"
+      onCancel={(event) => { event.preventDefault(); setDetail('') }}
+      onClick={(event) => { if (event.target === event.currentTarget) setDetail('') }}>
+      <div className="drawer-content">
         <div className="drawer-head"><span className="feature-icon"><FolderGit2 size={24} /></span>
           <button autoFocus className="icon-button" aria-label="Close repository details" onClick={() => setDetail('')}><X size={20} /></button></div>
-        <h2>{repo.name}</h2><p className="eyepath" title={repo.path}>{repo.path}</p>
+        <h2 id="repo-details-title">{repo.name}</h2><p className="eyepath" title={repo.path}>{repo.path}</p>
         <div className="actions"><button onClick={() => perform(() => api.openRepo(repo.path))}><FolderOpen size={16} /> Open folder</button>
           <button disabled={busy || !ready} onClick={() => perform(() => api.run('fetch', repo.path))}>Fetch</button>
           <button className="primary" disabled={busy || !ready} onClick={() => perform(() => api.run('pull', repo.path))}>Pull</button></div>
@@ -396,8 +423,8 @@ function App() {
           <div>{results.get(repo.path)?.message || repo.error}
             {results.get(repo.path)?.output && <pre>{results.get(repo.path)?.output}</pre>}</div>
         </div>}
-      </aside>
-    </div>}
+      </div>
+    </dialog>}
   </div>
 }
 

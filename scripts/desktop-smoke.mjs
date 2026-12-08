@@ -57,7 +57,63 @@ try {
     assert.notEqual(account.state, 'unavailable', 'Bundled credential helper is available')
     assert.equal(await page.getByRole('button', { name: 'Check for updates' }).count(), 0, 'Preview uses a manual update link')
   }
-  console.log('Desktop startup, Git detection, workspace scan, Refresh, and settings passed.')
+
+  const appearance = page.getByRole('combobox', { name: 'Appearance' })
+  for (const [theme, background, menu] of [
+    ['dark', 'rgb(16, 25, 21)', 'rgb(23, 33, 28)'],
+    ['light', 'rgb(246, 248, 245)', 'rgb(255, 255, 255)'],
+  ]) {
+    await appearance.selectOption(theme)
+    await page.waitForFunction(({ theme, background }) =>
+      document.documentElement.dataset.theme === theme && getComputedStyle(document.body).backgroundColor === background,
+    { theme, background })
+    assert.equal(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), theme)
+    await appearance.click()
+    await page.waitForFunction(() => !!document.querySelector('select:open'))
+    assert.equal(await appearance.evaluate((select) => getComputedStyle(select, '::picker(select)').backgroundColor), menu)
+    await page.keyboard.press('Escape')
+  }
+
+  await appearance.selectOption('system')
+  await page.waitForFunction(async () => (await window.repozuno.snapshot()).settings.theme === 'system')
+  const systemDark = await app.evaluate(({ nativeTheme }) => {
+    if (nativeTheme.themeSource !== 'system') throw new Error('System appearance was not selected')
+    return nativeTheme.shouldUseDarkColors
+  })
+  await page.waitForFunction((scheme) => document.documentElement.dataset.theme === scheme, systemDark ? 'dark' : 'light')
+  await appearance.selectOption('dark')
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+
+  await page.getByRole('button', { name: 'Fixture workspace' }).click()
+  const repository = page.getByRole('button', { name: 'example-repo' })
+  await repository.waitFor()
+  await page.waitForFunction(async () => (await window.repozuno.snapshot()).batch?.stage === 'done')
+  const filter = page.getByRole('combobox', { name: 'Filter repositories' })
+  await filter.press('Space')
+  await page.waitForFunction(() => !!document.querySelector('select:open'), undefined, { timeout: 5000 })
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => document.querySelector('[aria-label="Filter repositories"]')?.value === 'attention',
+    undefined, { timeout: 5000 })
+  await filter.selectOption('all')
+  await repository.click()
+  const drawer = page.getByRole('dialog', { name: 'example-repo' })
+  await drawer.waitFor()
+  await page.keyboard.press('Escape')
+  await drawer.waitFor({ state: 'hidden' })
+  assert(await repository.evaluate((button) => document.activeElement === button), 'Closing details restores repository focus')
+
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(780, 540))
+  await page.waitForFunction(() => innerWidth <= 800)
+  assert(await page.getByRole('region', { name: 'Repository table' }).evaluate((table) =>
+    table.scrollWidth <= table.clientWidth && getComputedStyle(table.querySelector('th')).position === 'sticky'),
+  'Repository columns and the sticky header fit a compact window')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.5))
+  await page.waitForFunction(() => innerWidth < 560)
+  assert(await page.locator('.main-content').evaluate((pane) => pane.scrollWidth <= pane.clientWidth),
+    'At 150% zoom, horizontal scrolling stays inside the table')
+
+  console.log('Desktop startup, Git detection, workspace scan, themes, picker keyboard, drawer focus, and compact layout passed.')
   await app.close()
   app = undefined
 
@@ -86,6 +142,8 @@ try {
     console.log('Missing Git shows setup controls and prevents repository operations.')
   }
 } finally {
+  await app?.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach(window => window.destroy()))
+    .catch(() => {})
   await app?.close()
   await rm(folder, { recursive: true, force: true, maxRetries: 4 })
 }

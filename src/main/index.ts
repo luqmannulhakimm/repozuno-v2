@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
 import type { Action, Batch, DesktopApi, GitStatus, Repository, Result, Settings, Snapshot } from '../shared/model.ts'
 import { GitHubAuth } from './auth.ts'
@@ -33,7 +33,8 @@ const cache = new Map<number, Repository[]>()
 function snapshot(): Snapshot {
   const settings = store.settings
   return {
-    version: app.getVersion(), settings, git: gitStatus, account: auth.account, update: updates.status,
+    version: app.getVersion(), settings, colorScheme: windowColorScheme(),
+    git: gitStatus, account: auth.account, update: updates.status,
     workspaces: store.workspaces, repositories: cache.get(settings.workspaceId) ?? [],
     activity, batch, legacyFound: existsSync(legacyFile),
   }
@@ -233,6 +234,7 @@ function register() {
       if (!Number.isInteger(settings.concurrency) || settings.concurrency < 1 || settings.concurrency > 16 ||
           !['system', 'light', 'dark'].includes(settings.theme)) throw new Error('Invalid settings.')
       store.saveSettings({ theme: settings.theme, concurrency: settings.concurrency })
+      nativeTheme.themeSource = settings.theme
       publish()
     },
     async checkGit() {
@@ -297,7 +299,7 @@ function register() {
       const error = await shell.openPath(path)
       if (error) throw new Error(error)
     },
-  } satisfies { [Key in Exclude<keyof DesktopApi, 'onChange'>]: (...args: never[]) => unknown }
+  } satisfies { [Key in Exclude<keyof DesktopApi, 'onChange' | 'onCloseBlocked'>]: (...args: never[]) => unknown }
 
   for (const name of Object.keys(handlers) as (keyof typeof handlers)[]) {
     ipcMain.handle(name, async (event, ...args: unknown[]) => {
@@ -311,11 +313,19 @@ function register() {
   }
 }
 
+function windowColorScheme() {
+  return nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+}
+
+function windowBackground() {
+  return windowColorScheme() === 'dark' ? '#101915' : '#f6f8f5'
+}
+
 function createWindow() {
   if (window) return
   window = new BrowserWindow({
     width: 1280, height: 840, minWidth: 780, minHeight: 560,
-    backgroundColor: '#f6f8f5', show: false, autoHideMenuBar: true,
+    backgroundColor: windowBackground(), show: false, autoHideMenuBar: true,
     icon: join(app.getAppPath(), 'build', 'logo.png'),
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false,
@@ -327,10 +337,7 @@ function createWindow() {
   window.on('close', (event) => {
     if (active()) {
       event.preventDefault()
-      dialog.showMessageBoxSync(window!, {
-        type: 'info', message: 'Git operations are still running.',
-        detail: 'Cancel pending work or wait for the current operations to finish.',
-      })
+      window?.webContents.send('close-blocked')
     }
   })
   window.on('closed', () => { window = null })
@@ -351,6 +358,11 @@ else {
     const local = process.env.LOCALAPPDATA ?? app.getPath('appData')
     legacyFile = join(local, 'Repozuno', 'Repozuno', 'repozuno.db')
     store = new Store(join(data, 'workspace-v2.sqlite'))
+    nativeTheme.themeSource = store.settings.theme
+    nativeTheme.on('updated', () => {
+      window?.setBackgroundColor(windowBackground())
+      publish()
+    })
     activity = store.activity(store.settings.workspaceId)
     // Register services before emitting snapshots.
     auth = new GitHubAuth(data, app.isPackaged ? process.resourcesPath : join(app.getAppPath(), '.vendor'), publish, {

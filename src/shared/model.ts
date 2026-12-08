@@ -84,6 +84,7 @@ export interface Snapshot {
   account: Account
   update: Update
   settings: Settings
+  colorScheme: Exclude<Theme, 'system'>
   workspaces: Workspace[]
   repositories: Repository[]
   batch: Batch | null
@@ -94,6 +95,7 @@ export interface Snapshot {
 export interface DesktopApi {
   snapshot(): Promise<Snapshot>
   onChange(listener: (snapshot: Snapshot) => void): () => void
+  onCloseBlocked(listener: () => void): () => void
   addWorkspace(): Promise<void>
   selectWorkspace(id: number): Promise<void>
   renameWorkspace(id: number, name: string): Promise<void>
