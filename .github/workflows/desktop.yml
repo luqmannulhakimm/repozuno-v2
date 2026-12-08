@@ -44,6 +44,8 @@ jobs:
           app=$(find release -maxdepth 2 -name Repozuno.app -print -quit)
           test -n "$app"
           lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/Repozuno"
+          lipo -verify_arch x86_64 "$app/Contents/Resources/gcm/osx-x64/git-credential-manager"
+          lipo -verify_arch arm64 "$app/Contents/Resources/gcm/osx-arm64/git-credential-manager"
           REPOZUNO_SMOKE_EXECUTABLE="$PWD/$app/Contents/MacOS/Repozuno" npm run test:desktop
       - uses: actions/upload-artifact@v6
         with:
