@@ -1,0 +1,54 @@
+name: Desktop CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            platform: Windows
+          - os: macos-15
+            platform: macOS
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run test:desktop
+      - run: npm run package:preview
+      - name: Smoke test packaged Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:REPOZUNO_SMOKE_EXECUTABLE = Join-Path $PWD 'release/win-unpacked/Repozuno.exe'
+          npm run test:desktop
+      - name: Smoke test packaged macOS app
+        if: runner.os == 'macOS'
+        run: |
+          app=$(find release -maxdepth 2 -name Repozuno.app -print -quit)
+          test -n "$app"
+          lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/Repozuno"
+          REPOZUNO_SMOKE_EXECUTABLE="$PWD/$app/Contents/MacOS/Repozuno" npm run test:desktop
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Repozuno-${{ matrix.platform }}-preview
+          if-no-files-found: error
+          path: |
+            release/*.exe
+            release/*.dmg

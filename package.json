@@ -1,0 +1,37 @@
+{
+  "name": "repozuno",
+  "version": "2.0.0",
+  "description": "A desktop workspace manager for local Git repositories",
+  "author": "Luqmannul Hakim",
+  "license": "MIT",
+  "private": true,
+  "repository": "https://github.com/luqmannulhakimm/repozuno-v2",
+  "main": "out/main.cjs",
+  "engines": { "node": ">=24.11.0" },
+  "scripts": {
+    "start": "npm run build && electron .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --no-warnings --experimental-transform-types --test tests/*.test.ts",
+    "test:desktop": "node scripts/desktop-smoke.mjs",
+    "build": "npm run typecheck && node scripts/build.mjs && vite build",
+    "package:preview": "node scripts/package.mjs preview",
+    "package:release": "node scripts/package.mjs release"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11",
+    "lucide-react": "^1.0.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.61.1",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^6.0.3",
+    "vite": "8.4.2"
+  }
+}

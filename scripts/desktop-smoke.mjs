@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { _electron as electron } from 'playwright'
+
+const folder = await mkdtemp(join(tmpdir(), 'repozuno-desktop-test-'))
+let app
+try {
+  const workspace = join(folder, 'Fixture workspace')
+  const repo = join(workspace, 'example-repo')
+  await mkdir(repo, { recursive: true })
+  const git = (...args) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' })
+  git('init', '-b', 'main')
+  await writeFile(join(repo, 'README.md'), 'Temporary test repository')
+  git('add', '.')
+  git('-c', 'user.email=test@example.invalid', '-c', 'user.name=Repozuno Tests', '-c', 'commit.gpgsign=false', 'commit', '-m', 'Initial commit')
+  const data = join(folder, 'profile')
+  const executablePath = process.env.REPOZUNO_SMOKE_EXECUTABLE
+  const args = ['--user-data-dir=' + data]
+  if (!executablePath) args.push('.')
+  app = await electron.launch({ args, executablePath, timeout: 45_000 })
+  const page = await app.firstWindow()
+  page.on('pageerror', (error) => console.error(error))
+  await page.getByRole('heading', { name: 'Add your first workspace' }).waitFor()
+  await page.getByRole('button', { name: /^Git \d/ }).waitFor()
+  const actualProfile = await app.evaluate(({ app }) => app.getPath('userData'))
+  assert.equal(actualProfile.toLowerCase(), data.toLowerCase(), 'Smoke test uses a temporary profile')
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
+  }, workspace)
+  await page.getByRole('button', { name: 'Add workspace', exact: true }).last().click()
+  await page.getByRole('button', { name: 'example-repo' }).waitFor().catch(async (error) => {
+    console.error((await page.locator('body').innerText()).slice(-1400))
+    throw error
+  })
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await page.getByText('Refresh finished', { exact: true }).waitFor()
+  if (process.env.REPOZUNO_SMOKE_SCREENSHOT) await page.screenshot({ path: process.env.REPOZUNO_SMOKE_SCREENSHOT })
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Parallel operations' }).selectOption('10')
+  await page.getByRole('combobox', { name: 'Parallel operations' }).evaluate((control) => {
+    if (control.value !== '10') throw new Error('Parallel operations setting was not applied')
+  })
+  await page.getByRole('heading', { name: 'App updates' }).waitFor()
+  await page.getByRole('button', { name: 'Sign in with GitHub' }).waitFor()
+  if (executablePath) {
+    assert(await page.getByRole('button', { name: 'Sign in with GitHub' }).isEnabled(), 'Bundled credential helper is available')
+    assert.equal(await page.getByRole('button', { name: 'Check for updates' }).count(), 0, 'Preview uses a manual update link')
+  }
+  console.log('Desktop startup, Git detection, workspace scan, Refresh, and settings passed.')
+  await app.close()
+  app = undefined
+
+  if (process.platform === 'win32' && !executablePath) {
+    const absent = join(folder, 'no-system-git')
+    const env = Object.fromEntries(Object.entries(process.env).map(([name, value]) => [
+      name, /^(PATH|PROGRAMFILES|PROGRAMFILES\(X86\)|LOCALAPPDATA)$/i.test(name) ? absent : value,
+    ]))
+    app = await electron.launch({ args: ['--user-data-dir=' + join(folder, 'missing-git'), '.'], env })
+    const missing = await app.firstWindow()
+    await missing.getByText('Git is required', { exact: true }).waitFor().catch(async (error) => {
+      console.error((await missing.locator('body').innerText()).slice(-1400))
+      throw error
+    })
+    for (const name of ['Install Git', 'Choose Git', 'Check again']) {
+      assert(await missing.getByRole('button', { name, exact: true }).isEnabled())
+    }
+    assert(await missing.getByRole('button', { name: 'Add workspace', exact: true }).last().isDisabled())
+    await missing.getByRole('button', { name: 'Check again', exact: true }).click()
+    await missing.getByText('Git is required', { exact: true }).waitFor()
+    console.log('Missing Git shows setup controls and prevents repository operations.')
+  }
+} finally {
+  await app?.close()
+  await rm(folder, { recursive: true, force: true, maxRetries: 4 })
+}
