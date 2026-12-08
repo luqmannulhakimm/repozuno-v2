@@ -24,7 +24,10 @@ module.exports = {
     // The app selects a native GCM binary at runtime. Keep both bundled copies during the universal merge.
     x64ArchFiles: 'Contents/Resources/gcm/**/*',
     artifactName: 'Repozuno-' + version + '-macOS-universal.' + '$' + '{ext}',
-    target: [{ target: 'dmg', arch: ['universal'] }, { target: 'zip', arch: ['universal'] }],
+    target: [
+      { target: 'dmg', arch: ['universal'] },
+      ...(signed ? [{ target: 'zip', arch: ['universal'] }] : []),
+    ],
     ...(signed ? { notarize: true } : { identity: '-', notarize: false }),
   },
 }
