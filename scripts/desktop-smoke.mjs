@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { _electron as electron } from 'playwright'
 
@@ -55,10 +55,15 @@ try {
 
   if (process.platform === 'win32' && !executablePath) {
     const absent = join(folder, 'no-system-git')
-    const env = Object.fromEntries(Object.entries(process.env).map(([name, value]) => [
-      name, /^(PATH|PROGRAMFILES|PROGRAMFILES\(X86\)|LOCALAPPDATA)$/i.test(name) ? absent : value,
-    ]))
-    app = await electron.launch({ args: ['--user-data-dir=' + join(folder, 'missing-git'), '.'], env })
+    const launch = join(folder, 'missing-git-launch.cjs')
+    const root = process.cwd()
+    await writeFile(launch, [
+      ...['PATH', 'ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA'].map((name) =>
+        'process.env[' + JSON.stringify(name) + '] = ' + JSON.stringify(absent)),
+      'require("electron").app.setAppPath(' + JSON.stringify(root) + ')',
+      'require(' + JSON.stringify(resolve('out/main.cjs')) + ')',
+    ].join('\n'))
+    app = await electron.launch({ args: ['--user-data-dir=' + join(folder, 'missing-git'), launch] })
     const missing = await app.firstWindow()
     await missing.getByText('Git is required', { exact: true }).waitFor().catch(async (error) => {
       console.error((await missing.locator('body').innerText()).slice(-1400))
