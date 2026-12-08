@@ -44,9 +44,7 @@ try {
   if (process.env.REPOZUNO_SMOKE_SCREENSHOT) await page.screenshot({ path: process.env.REPOZUNO_SMOKE_SCREENSHOT })
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('combobox', { name: 'Parallel operations' }).selectOption('10')
-  await page.getByRole('combobox', { name: 'Parallel operations' }).evaluate((control) => {
-    if (control.value !== '10') throw new Error('Parallel operations setting was not applied')
-  })
+  await page.waitForFunction(async () => (await window.repozuno.snapshot()).settings.concurrency === 10)
   await page.getByRole('heading', { name: 'App updates' }).waitFor()
   await page.getByRole('button', { name: 'Sign in with GitHub' }).waitFor()
   if (executablePath) {
