@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { _electron as electron } from 'playwright'
@@ -26,7 +26,11 @@ try {
   await page.getByRole('heading', { name: 'Add your first workspace' }).waitFor()
   await page.getByRole('button', { name: /^Git \d/ }).waitFor()
   const actualProfile = await app.evaluate(({ app }) => app.getPath('userData'))
-  assert.equal(actualProfile.toLowerCase(), data.toLowerCase(), 'Smoke test uses a temporary profile')
+  const canonical = async (path) => {
+    const location = await realpath(path)
+    return process.platform === 'win32' ? location.toLowerCase() : location
+  }
+  assert.equal(await canonical(actualProfile), await canonical(data), 'Smoke test uses a temporary profile')
   await app.evaluate(({ dialog }, path) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
   }, workspace)
