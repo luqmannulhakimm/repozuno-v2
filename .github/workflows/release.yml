@@ -82,7 +82,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          version=${GITHUB_REF_NAME#v}
+          test -f "assets/Repozuno-${version}-Windows-x64.exe"
+          test -f "assets/Repozuno-${version}-macOS-universal.dmg"
+          test -f "assets/Repozuno-${version}-macOS-universal.zip"
           test -f assets/latest.yml
           test -f assets/latest-mac.yml
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes assets/*
+          if state=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft'); then
+            if [ "$state" != true ]; then
+              echo "A published release already exists for $GITHUB_REF_NAME."
+              exit 1
+            fi
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber assets/*
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes assets/*
+          fi
           gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
