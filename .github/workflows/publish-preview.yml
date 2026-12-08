@@ -53,5 +53,5 @@ jobs:
           mac="installers/Repozuno-${version}-macOS-universal.dmg"
           test -s "$windows"
           test -s "$mac"
-          gh release upload "$PREVIEW_TAG" --repo "$GITHUB_REPOSITORY" --clobber +            "$windows#Windows x64 installer (.exe)" "$mac#macOS Universal installer (.dmg)"
+          gh release upload "$PREVIEW_TAG" --repo "$GITHUB_REPOSITORY" --clobber "$windows#Windows x64 installer (.exe)" "$mac#macOS Universal installer (.dmg)"
           gh release edit "$PREVIEW_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
