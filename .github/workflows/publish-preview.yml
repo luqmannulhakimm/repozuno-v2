@@ -1,0 +1,57 @@
+name: Publish desktop preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing preview draft tag, such as v2.0.0-preview.1
+        required: true
+        type: string
+      build_run_id:
+        description: Successful Desktop CI run on main to use for the installers
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PREVIEW_TAG: ${{ inputs.tag }}
+      BUILD_RUN_ID: ${{ inputs.build_run_id }}
+    steps:
+      - name: Verify draft and build provenance
+        run: |
+          [[ "$PREVIEW_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]]
+          [[ "$BUILD_RUN_ID" =~ ^[0-9]+$ ]]
+          build=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN_ID")
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .path == ".github/workflows/desktop.yml" and
+            .head_repository.full_name == $repo and
+            .head_branch == "main" and .conclusion == "success"
+          ' <<< "$build" > /dev/null
+          sha=$(jq -r '.head_sha' <<< "$build")
+          gh release view "$PREVIEW_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish |
+            jq -e --arg sha "$sha" '.isDraft and .isPrerelease and .targetCommitish == $sha' > /dev/null
+      - uses: actions/download-artifact@v7
+        with:
+          run-id: ${{ inputs.build_run_id }}
+          github-token: ${{ github.token }}
+          pattern: Repozuno-*-preview
+          merge-multiple: true
+          path: installers
+      - name: Upload installers and publish preview
+        run: |
+          version=${PREVIEW_TAG#v}
+          version=${version%-preview.*}
+          windows="installers/Repozuno-${version}-Windows-x64.exe"
+          mac="installers/Repozuno-${version}-macOS-universal.dmg"
+          test -s "$windows"
+          test -s "$mac"
+          gh release upload "$PREVIEW_TAG" --repo "$GITHUB_REPOSITORY" --clobber +            "$windows#Windows x64 installer (.exe)" "$mac#macOS Universal installer (.dmg)"
+          gh release edit "$PREVIEW_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
